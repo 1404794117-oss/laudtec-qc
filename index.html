@@ -1,0 +1,2066 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LAUDTEC 智慧质检平台 v2.9</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      fontFamily: {
+        sans: ['-apple-system','BlinkMacSystemFont','Segoe UI','Roboto','sans-serif'],
+      }
+    }
+  }
+}
+</script>
+<style>
+@keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+.animate-shake { animation: shake 0.3s ease-in-out; }
+@keyframes pulse-light { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
+.animate-pulse-light { animation: pulse-light 2s ease-in-out infinite; }
+body { margin: 0; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+
+/* PDF 分页防截断样式 */
+.pdf-page-break { page-break-before: always; }
+.pdf-avoid-break { page-break-inside: avoid; break-inside: avoid; }
+</style>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script type="module">
+import * as lucide from 'https://esm.sh/lucide-react@0.263.1';
+window.lucideReact = lucide;
+</script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect } = React;
+const {
+  FileText, Upload, CheckCircle, XCircle, AlertTriangle, Plus, Trash2, Printer,
+  Smartphone, Laptop, Search, Lock, Eye, Edit3, Shield, Filter, Layers, Info,
+  ImageIcon, Check, PlusCircle, Settings, FolderPlus, LogOut, UserCheck, Languages, ArrowRight, Download
+} = window.lucideReact || {};
+
+
+// =================== 预置数据（基于用户上传的Excel分类模板） ===================
+const PRODUCT_CATEGORIES = [
+  { code: '005', name: '收纳包/电脑包', nameEn: 'Sleeves & Laptop Bags', parent: '全部' },
+  { code: '00101', name: '皮套类', nameEn: 'Leather Cases', parent: '手机配件' },
+  { code: '00102', name: 'TPU类', nameEn: 'TPU Cases', parent: '手机配件' },
+  { code: '00103', name: 'TPU+PC类', nameEn: 'TPU+PC Cases', parent: '手机配件' },
+  { code: '00105', name: '硅胶类', nameEn: 'Silicone Cases', parent: '手机配件' },
+  { code: '00201', name: '平板皮套', nameEn: 'Tablet Leather Cases', parent: '平板配件' },
+  { code: '00203', name: 'TPU+PC平板壳', nameEn: 'TPU+PC Tablet Cases', parent: '平板配件' },
+  { code: '003', name: '手表配件', nameEn: 'Watch Accessories', parent: '全部' },
+  { code: '00806', name: '挂绳/链条', nameEn: 'Lanyards & Chains', parent: '线材/充电/耳机配件' }
+];
+
+// =================== 预置双语标准检验项目库 (点检模板库) ===================
+const MASTER_TEMPLATE_CHECKLIST = [
+  { 
+    id: 'T1', 
+    category: '包装检查', 
+    categoryEn: 'Packaging Check',
+    item: '外箱检查', 
+    itemEn: 'Carton Box Inspection',
+    instruction: '检查外箱材质、印刷、颜色、正侧唛、条形码贴纸及防潮处理。', 
+    instructionEn: 'Verify master carton material, printing, color, shipping marks, barcode labels, and moisture barrier.',
+  },
+  { 
+    id: 'T2', 
+    category: '包装检查', 
+    categoryEn: 'Packaging Check',
+    item: '封胶与扎带', 
+    itemEn: 'Tape Sealing & Strapping',
+    instruction: '检查工字封箱胶带，打包带松紧度，外箱无破损或二次封箱痕迹。', 
+    instructionEn: 'Check H-sealing tape, strap tightness, and ensure no outer box damage or suspicious re-sealing.',
+  },
+  { 
+    id: 'T3', 
+    category: '包装检查', 
+    categoryEn: 'Packaging Check',
+    item: '封套检查', 
+    itemEn: 'Sleeve & Box Sleeve',
+    instruction: '检查封套材质、印刷、颜色、文字、LOGO、认证标志(CE, 垃圾桶等)。', 
+    instructionEn: 'Verify sleeve material, printing color, text font, brand LOGO, and safety compliance marks (CE, WEEE, etc.).',
+  },
+  { 
+    id: 'T4', 
+    category: '包装检查', 
+    categoryEn: 'Packaging Check',
+    item: '封套条形码', 
+    itemEn: 'Retail Barcode Scan',
+    instruction: '使用扫描枪/手机扫描封套条码，确认可识别且信息正确。', 
+    instructionEn: 'Scan retail package barcodes to ensure 100% legibility and correct metadata alignment.',
+  },
+  { 
+    id: 'T5', 
+    category: '包装检查', 
+    categoryEn: 'Packaging Check',
+    item: '开箱与内包', 
+    itemEn: 'Unboxing & Inner Packaging',
+    instruction: '打开彩盒，检查内部吸塑/卡纸/塑料袋是否完好，产品固定情况。', 
+    instructionEn: 'Unbox carton/retail package, check inner blister, cardboard inserts, protective bags, and overall product stabilization.',
+  },
+  { 
+    id: 'T6', 
+    category: '外观与工艺', 
+    categoryEn: 'Cosmetics & Workmanship',
+    item: '产品六个面', 
+    itemEn: '6-Sided Product Check',
+    instruction: '拍摄并检查产品本体六个面的完整外观，无划痕、脏污、变形。', 
+    instructionEn: 'Take photos and inspect all 6 planes of the product for any surface scratches, stains, grease, or physical deformation.',
+  },
+  { 
+    id: 'T7', 
+    category: '外观与工艺', 
+    categoryEn: 'Cosmetics & Workmanship',
+    item: 'LOGO与丝印', 
+    itemEn: 'Branding & Silkscreen',
+    instruction: '检查LOGO位置、清晰度、附着力，无偏位、脱漆或模糊。', 
+    instructionEn: 'Verify LOGO position, clarity, and tape-peel adhesion test. Ensure no smudges, misalignment, or color leakage.',
+  },
+  { 
+    id: 'T8', 
+    category: '外观与工艺', 
+    categoryEn: 'Cosmetics & Workmanship',
+    item: '拉链与配件', 
+    itemEn: 'Zippers & Functional Hardware',
+    instruction: '检查拉链咬合、顺滑度，无断齿，拉头顺畅，五金件无氧化划伤。', 
+    instructionEn: 'Check zipper alignment, operational smoothness, non-slip pull tabs, and verify hardware has no rust or scratches.',
+  },
+  { 
+    id: 'T9', 
+    category: '外观与工艺', 
+    categoryEn: 'Cosmetics & Workmanship',
+    item: '车缝线/线头', 
+    itemEn: 'Stitch Quality & Thread Ends',
+    instruction: '检查针脚均匀度，无跳针、漏针，无明显线头残留。', 
+    instructionEn: 'Check stitching consistency, confirm no skipped/dropped stitches, and ensure no excess thread ends remain on fabric.',
+  },
+  { 
+    id: 'T10', 
+    category: '外观与工艺', 
+    categoryEn: 'Cosmetics & Workmanship',
+    item: '干燥剂放置', 
+    itemEn: 'Desiccant Verification',
+    instruction: '检查包装内干燥剂是否齐全，无漏放。', 
+    instructionEn: 'Check if DMF-free silica gel desiccants are properly put inside each individual item package.',
+  },
+  { 
+    id: 'T11', 
+    category: '现场测试', 
+    categoryEn: 'On-site Function Test',
+    item: '实机装配测试', 
+    itemEn: 'Real Device Fitting Test',
+    instruction: '放入真实对应型号设备，检查贴合度，四周松紧度，按键及开孔定位。', 
+    instructionEn: 'Insert actual matching device (laptop/iPad), check corner snugness, structural integrity, and port/button cutouts.',
+  },
+  { 
+    id: 'T12', 
+    category: '现场测试', 
+    categoryEn: 'On-site Function Test',
+    item: '跌落测试', 
+    itemEn: 'Package Drop Test',
+    instruction: '按1.0米/1.2米高度进行包装跌落测试，检查产品与彩盒损伤情况。', 
+    instructionEn: 'Perform a drop test from 1.0m/1.2m height onto flat concrete. Inspect product protection status and box structural tearing.',
+  },
+  { 
+    id: 'T13', 
+    category: '现场测试', 
+    categoryEn: 'On-site Function Test',
+    item: '条码扫描测试', 
+    itemEn: 'Barcode Scanning Test',
+    instruction: '扫描枪对大箱、彩盒及产品条码扫描100%识别。', 
+    instructionEn: 'Ensure scanning guns achieve 100% read rate for bulk boxes, inner boxes, and master packing codes.',
+  },
+];
+
+// 初始化活跃点检项数据
+const INITIAL_ACTIVE_CHECKLIST = [
+  { ...MASTER_TEMPLATE_CHECKLIST[0], status: 'OK', photos: [], remark: '' }, 
+  { ...MASTER_TEMPLATE_CHECKLIST[2], status: 'OK', photos: [], remark: '' }, 
+  { ...MASTER_TEMPLATE_CHECKLIST[5], status: 'OK', photos: [], remark: '' }, 
+  { ...MASTER_TEMPLATE_CHECKLIST[8], status: 'OK', photos: [], remark: '' }, 
+  { ...MASTER_TEMPLATE_CHECKLIST[10], status: 'OK', photos: [], remark: '' }, 
+];
+
+const INITIAL_REPORTS = [
+  {
+    id: "REP-20260528-01",
+    productName: "MacBook电脑包",
+    productNameEn: "MacBook Sleek Laptop Sleeve",
+    categoryCode: "005",
+    categoryName: "收纳包/电脑包",
+    categoryNameEn: "Sleeves & Laptop Bags",
+    orderNo: "LD20260528-01",
+    clientCode: "LDT-INT-09",
+    clientName: "LAUDTEC INTERNATIONAL",
+    factoryName: "东莞市一号手袋厂",
+    factoryContact: "陈厂长 (13800138000)",
+    inspectDate: "2026-05-28",
+    inspector: "张三 (Jack)",
+    aqlLevel: "Level III",
+    aqlCr: "0",
+    aqlMaj: "1.5",
+    aqlMin: "4.0",
+    sampleSize: "315",
+    inspectResult: "ACCEPT",
+    defects: { 
+      critical: 0, 
+      major: 0, 
+      minor: 11, 
+      majorNotes: "1. 14寸黑色大货原洗水标车缝错误，经100%返工重车完成。\n2. 15寸黑色由于材料收缩导致尺寸微偏小，已返工拉抻和修正。\n3. 本次主要发现次要缺点：线头未剪干净 6PCS，外彩盒有轻微擦伤 3PCS，干燥剂漏放 2PCS。",
+      majorNotesEn: "1. 14-inch Black washing label stitch error, 100% reworked and corrected.\n2. 15-inch Black dimensions were slightly small due to material shrinkage, stretched and corrected during audit.\n3. Minor defects: Thread ends not trimmed 6PCS, outer box slight scuff 3PCS, missing desiccant 2PCS."
+    },
+    itemRows: [
+      { id: 1, spec: "14寸黑色", specEn: "14 Inch Black", color: "黑色", colorEn: "Black", qty: 2000, finishedQty: 1500, remarks: "洗水标装错已全部返工完成", remarksEn: "Washing labels stitched wrong, all reworked successfully.", result: "OK" },
+      { id: 2, spec: "15寸黑色", specEn: "15 Inch Black", color: "黑色", colorEn: "Black", qty: 3200, finishedQty: 2200, remarks: "尺寸偏小全部重做", remarksEn: "Undersized bag cut, entirely redone & inspected.", result: "OK" },
+      { id: 3, spec: "13寸绿色", specEn: "13 Inch Green", color: "绿色", colorEn: "Green", qty: 700, finishedQty: 622, remarks: "尺寸偏微小，客户确认允收", remarksEn: "Dimensions slightly compact. Client approved special acceptance.", result: "OK" }
+    ],
+    checklist: INITIAL_ACTIVE_CHECKLIST
+  },
+  {
+    id: "REP-20260601-02",
+    productName: "iPad Pro 11寸平板皮套",
+    productNameEn: "iPad Pro 11' Premium Leather Case",
+    categoryCode: "00201",
+    categoryName: "平板皮套",
+    categoryNameEn: "Tablet Leather Cases",
+    orderNo: "LD20260601-05",
+    clientCode: "LDT-EUR-12",
+    clientName: "LAUDTEC EUROPE SRL",
+    factoryName: "深圳高地皮革工艺厂",
+    factoryContact: "王经理 (13922334455)",
+    inspectDate: "2026-06-01",
+    inspector: "李四 (Peter)",
+    aqlLevel: "Level II",
+    aqlCr: "0",
+    aqlMaj: "2.5",
+    aqlMin: "4.0",
+    sampleSize: "125",
+    inspectResult: "ACCEPT",
+    defects: { 
+      critical: 0, 
+      major: 1, 
+      minor: 4, 
+      majorNotes: "外观和贴合度极佳，发现1只油边断裂(Major)。次要缺陷：压痕2PCS，浮尘2PCS。",
+      majorNotesEn: "Excellent design and fit. Found 1 unit with broken oil edge sealing (Major defect). Minor defects: Indentation 2PCS, light dust 2PCS."
+    },
+    itemRows: [
+      { id: 1, spec: "iPad Pro 11寸-商务黑", specEn: "iPad Pro 11' - Business Black", color: "商务黑", colorEn: "Classic Black", qty: 1500, finishedQty: 1500, remarks: "首批大货全数装箱", remarksEn: "First batch of mass goods fully packed in cartons.", result: "OK" }
+    ],
+    checklist: INITIAL_ACTIVE_CHECKLIST
+  }
+];
+
+function App() {
+  // --- 登录模块核心状态 ---
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [loginRole, setLoginRole] = useState('qc'); // 'qc' | 'procurement' | 'business'
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+
+  // --- 主体系统状态 ---
+  const [activeTab, setActiveTab] = useState('list'); 
+  const [reports, setReports] = useState(INITIAL_REPORTS);
+  const [currentReportId, setCurrentReportId] = useState("REP-20260528-01");
+
+  // 质检报告语言状态
+  const [reportLang, setReportLang] = useState('zh'); 
+
+  // 搜索和检索过滤条件
+  const [searchFilters, setSearchFilters] = useState({
+    orderNo: '',
+    clientCode: '',
+    productName: '',
+    supplier: ''
+  });
+
+  // 新建或编辑报告时使用的临时表单状态
+  const [formBasic, setFormBasic] = useState({
+    productName: '',
+    productNameEn: '',
+    categoryCode: '005',
+    categoryName: '收纳包/电脑包',
+    categoryNameEn: 'Sleeves & Laptop Bags',
+    orderNo: '',
+    clientCode: '',
+    clientName: '',
+    factoryName: '',
+    factoryContact: '',
+    inspectDate: new Date().toISOString().substring(0, 10),
+    inspector: '',
+    aqlLevel: 'Level III',
+    aqlCr: '0',
+    aqlMaj: '1.5',
+    aqlMin: '4.0',
+    sampleSize: '315',
+    inspectResult: 'ACCEPT'
+  });
+
+  const [formItemRows, setFormItemRows] = useState([]);
+  const [formDefects, setFormDefects] = useState({ critical: 0, major: 0, minor: 0, majorNotes: '', majorNotesEn: '', decision: 'ACCEPT' });
+  const [formChecklist, setFormChecklist] = useState([]);
+  const [showPresetManager, setShowPresetManager] = useState(false);
+
+  // 自定义新项目表单临时状态
+  const [newCustomItem, setNewCustomItem] = useState({
+    category: '外观与工艺',
+    item: '',
+    itemEn: '',
+    instruction: '',
+    instructionEn: ''
+  });
+
+  const [toast, setToast] = useState(null);
+
+  const showToast = (msg, type = 'success') => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3000);
+  };
+
+  // --- 安全登录验证处理（不再提示密码） ---
+  const handleLoginSubmit = (e) => {
+    e.preventDefault();
+    setLoginError('');
+
+    if (loginRole === 'qc' || loginRole === 'procurement') {
+      if (loginPassword === '321') {
+        setIsLoggedIn(true);
+        setActiveTab('list');
+        showToast(`欢迎登录！您的权限角色是：${loginRole === 'qc' ? '品质管理端 (QC)' : '公司采购端'}`);
+      } else {
+        setLoginError('密码错误，请重新输入！');
+      }
+    } else if (loginRole === 'business') {
+      if (loginPassword === '123') {
+        setIsLoggedIn(true);
+        setActiveTab('list');
+        showToast('欢迎登录！您的权限角色是：外贸业务员端（已执行供应商机密隔离政策）');
+      } else {
+        setLoginError('密码错误，请重新输入！');
+      }
+    }
+  };
+
+  const handleLogout = () => {
+    setIsLoggedIn(false);
+    setLoginPassword('');
+    setLoginError('');
+    showToast('您已成功安全退出登录。');
+  };
+
+  // --- 载入报告 ---
+  const loadReportToForm = (reportId) => {
+    const rep = reports.find(r => r.id === reportId);
+    if (rep) {
+      setFormBasic({
+        productName: rep.productName,
+        productNameEn: rep.productNameEn || rep.productName,
+        categoryCode: rep.categoryCode,
+        categoryName: rep.categoryName,
+        categoryNameEn: rep.categoryNameEn || rep.categoryName,
+        orderNo: rep.orderNo,
+        clientCode: rep.clientCode,
+        clientName: rep.clientName,
+        factoryName: rep.factoryName,
+        factoryContact: rep.factoryContact,
+        inspectDate: rep.inspectDate,
+        inspector: rep.inspector,
+        aqlLevel: rep.aqlLevel,
+        aqlCr: rep.aqlCr,
+        aqlMaj: rep.aqlMaj,
+        aqlMin: rep.aqlMin,
+        sampleSize: rep.sampleSize,
+        inspectResult: rep.inspectResult
+      });
+      setFormItemRows(JSON.parse(JSON.stringify(rep.itemRows)));
+      setFormDefects({
+        critical: rep.defects.critical,
+        major: rep.defects.major,
+        minor: rep.defects.minor,
+        majorNotes: rep.defects.majorNotes,
+        majorNotesEn: rep.defects.majorNotesEn || rep.defects.majorNotes,
+        decision: rep.inspectResult
+      });
+      
+      const normalizedChecklist = rep.checklist.map(item => {
+        let photos = item.photos || [];
+        if (item.photo && photos.length === 0) {
+          photos = [item.photo];
+        }
+        return { ...item, photos };
+      });
+      setFormChecklist(normalizedChecklist);
+    }
+  };
+
+  const handleCreateNewInit = () => {
+    if (loginRole !== 'qc') {
+      showToast('只有品质(QC)角色拥有创建和修改报告的权限。', 'error');
+      return;
+    }
+    const newId = `REP-${Date.now()}`;
+    setCurrentReportId(newId);
+    setFormBasic({
+      productName: '新商品质检',
+      productNameEn: 'New Product Audit',
+      categoryCode: '00101',
+      categoryName: '皮套类',
+      categoryNameEn: 'Leather Cases',
+      orderNo: `LD${new Date().getFullYear()}0001`,
+      clientCode: 'LDT-NEW',
+      clientName: '新海外客户',
+      factoryName: '默认优质供应商A',
+      factoryContact: '张经理 (13888888888)',
+      inspectDate: new Date().toISOString().substring(0, 10),
+      inspector: '品质验货员',
+      aqlLevel: 'Level II',
+      aqlCr: '0',
+      aqlMaj: '1.5',
+      aqlMin: '4.0',
+      sampleSize: '80',
+      inspectResult: 'ACCEPT'
+    });
+    setFormItemRows([
+      { id: 1, spec: '默认规格一', specEn: 'Default Spec A', color: '常规色', colorEn: 'Standard', qty: 1000, finishedQty: 1000, remarks: '', remarksEn: '', result: 'OK' }
+    ]);
+    setFormDefects({
+      critical: 0,
+      major: 0,
+      minor: 0,
+      majorNotes: '产品大货质量合格，无严重缺陷点。',
+      majorNotesEn: 'Mass production quality qualified, no critical defects found.',
+      decision: 'ACCEPT'
+    });
+    
+    setFormChecklist([
+      { ...MASTER_TEMPLATE_CHECKLIST[0], status: 'OK', photos: [], remark: '' }, 
+      { ...MASTER_TEMPLATE_CHECKLIST[5], status: 'OK', photos: [], remark: '' }, 
+      { ...MASTER_TEMPLATE_CHECKLIST[10], status: 'OK', photos: [], remark: '' }, 
+    ]);
+    
+    setActiveTab('input');
+    showToast('已初始化新验货单，QC可在下方清单按需配置！');
+  };
+
+  const handleSaveReport = () => {
+    if (loginRole !== 'qc') {
+      showToast('只有品质(QC)角色才能保存修改！', 'error');
+      return;
+    }
+
+    if (!formBasic.productName || !formBasic.orderNo) {
+      showToast('请务必填写产品名称和订单号！', 'error');
+      return;
+    }
+
+    const updatedReport = {
+      id: currentReportId.startsWith('REP-') ? currentReportId : `REP-${Date.now()}`,
+      productName: formBasic.productName,
+      productNameEn: formBasic.productNameEn || formBasic.productName,
+      categoryCode: formBasic.categoryCode,
+      categoryName: formBasic.categoryName,
+      categoryNameEn: formBasic.categoryNameEn || formBasic.categoryName,
+      orderNo: formBasic.orderNo,
+      clientCode: formBasic.clientCode || 'LDT-N/A',
+      clientName: formBasic.clientName || 'N/A',
+      factoryName: formBasic.factoryName || 'N/A',
+      factoryContact: formBasic.factoryContact || 'N/A',
+      inspectDate: formBasic.inspectDate,
+      inspector: formBasic.inspector || 'System QC',
+      aqlLevel: formBasic.aqlLevel,
+      aqlCr: formBasic.aqlCr,
+      aqlMaj: formBasic.aqlMaj,
+      aqlMin: formBasic.aqlMin,
+      sampleSize: formBasic.sampleSize,
+      inspectResult: formDefects.decision,
+      defects: {
+        critical: formDefects.critical,
+        major: formDefects.major,
+        minor: formDefects.minor,
+        majorNotes: formDefects.majorNotes,
+        majorNotesEn: formDefects.majorNotesEn || formDefects.majorNotes
+      },
+      itemRows: formItemRows,
+      checklist: formChecklist
+    };
+
+    const exists = reports.some(r => r.id === currentReportId);
+    if (exists) {
+      setReports(reports.map(r => r.id === currentReportId ? updatedReport : r));
+      showToast('报告已成功保存更新！');
+    } else {
+      setReports([updatedReport, ...reports]);
+      setCurrentReportId(updatedReport.id);
+      showToast('新报告已成功保存并同步到历史列表！');
+    }
+    setActiveTab('list');
+  };
+
+  const handleDeleteReport = (id, e) => {
+    e.stopPropagation();
+    if (loginRole !== 'qc') {
+      showToast('只有品质(QC)有权限删除报告！', 'error');
+      return;
+    }
+    
+    setReports(reports.filter(r => r.id !== id));
+    showToast('该条历史质检报告已被永久删除！', 'error');
+  };
+
+  // --- QC 动态点检配置逻辑 ---
+  const togglePresetItem = (preset) => {
+    const exists = formChecklist.some(item => item.item === preset.item);
+    if (exists) {
+      setFormChecklist(formChecklist.filter(item => item.item !== preset.item));
+      showToast(`已移除项目: ${preset.item}`);
+    } else {
+      const newItem = {
+        ...preset,
+        id: `ACT-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        status: 'OK',
+        photos: [],
+        remark: ''
+      };
+      setFormChecklist([...formChecklist, newItem]);
+      showToast(`已加入点检清单: ${preset.item}`);
+    }
+  };
+
+  const removeChecklistItem = (uniqueId) => {
+    setFormChecklist(formChecklist.filter(item => item.id !== uniqueId));
+    showToast('已从本次验货清单中剔除该点检项目');
+  };
+
+  const handleCreateCustomItem = (e) => {
+    e.preventDefault();
+    if (!newCustomItem.item) {
+      showToast('项目中文名称不能为空', 'error');
+      return;
+    }
+
+    const newItem = {
+      id: `CUST-${Date.now()}`,
+      category: newCustomItem.category,
+      categoryEn: newCustomItem.category === '包装检查' ? 'Packaging' : newCustomItem.category === '外观与工艺' ? 'Workmanship' : 'Functional Test',
+      item: newCustomItem.item,
+      itemEn: newCustomItem.itemEn || newCustomItem.item,
+      instruction: newCustomItem.instruction || '无指定操作规范指令。',
+      instructionEn: newCustomItem.instructionEn || 'No custom instruction defined.',
+      status: 'OK',
+      photos: [],
+      remark: ''
+    };
+
+    setFormChecklist([...formChecklist, newItem]);
+    
+    setNewCustomItem({
+      category: '外观与工艺',
+      item: '',
+      itemEn: '',
+      instruction: '',
+      instructionEn: ''
+    });
+    
+    showToast('成功新建自定义点检项目！');
+  };
+
+  const clearAllChecklist = () => {
+    setFormChecklist([]);
+    showToast('已清空本次清单。');
+  };
+
+  const fillAllPresets = () => {
+    const allAdded = MASTER_TEMPLATE_CHECKLIST.map((tpl, index) => ({
+      ...tpl,
+      id: `ACT-ALL-${index}-${Date.now()}`,
+      status: 'OK',
+      photos: [],
+      remark: ''
+    }));
+    setFormChecklist(allAdded);
+    showToast('已一键加载全部13项标准预置。');
+  };
+
+  const updateFormItemRow = (id, field, value) => {
+    setFormItemRows(formItemRows.map(row => row.id === id ? { ...row, [field]: value } : row));
+  };
+  const addFormItemRow = () => {
+    const newId = formItemRows.length > 0 ? Math.max(...formItemRows.map(r => r.id)) + 1 : 1;
+    setFormItemRows([...formItemRows, { id: newId, spec: '', specEn: '', color: '', colorEn: '', qty: 1000, finishedQty: 1000, remarks: '', remarksEn: '', result: 'OK' }]);
+  };
+  const removeFormItemRow = (id) => {
+    if (formItemRows.length <= 1) {
+      showToast('至少保留一行产品明细', 'error');
+      return;
+    }
+    setFormItemRows(formItemRows.filter(row => row.id !== id));
+  };
+
+  const handleFormCheckStatus = (id, newStatus) => {
+    setFormChecklist(formChecklist.map(item => item.id === id ? { ...item, status: newStatus } : item));
+  };
+  
+  const handleFormCheckRemark = (id, val) => {
+    setFormChecklist(formChecklist.map(item => item.id === id ? { ...item, remark: val } : item));
+  };
+
+  const handleFormPhotoUpload = (id, e) => {
+    const files = Array.from(e.target.files);
+    if (files.length === 0) return;
+
+    const item = formChecklist.find(i => i.id === id);
+    const currentPhotos = item.photos || [];
+
+    if (currentPhotos.length >= 10) {
+      showToast('每个检验项目最多支持上传10张现场照片！', 'error');
+      return;
+    }
+
+    const availableSlots = 10 - currentPhotos.length;
+    const filesToUpload = files.slice(0, availableSlots);
+
+    filesToUpload.forEach(file => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setFormChecklist(prevChecklist => 
+          prevChecklist.map(chkItem => {
+            if (chkItem.id === id) {
+              const updatedPhotos = [...(chkItem.photos || []), reader.result];
+              return { ...chkItem, photos: updatedPhotos.slice(0, 10) };
+            }
+            return chkItem;
+          })
+        );
+      };
+      reader.readAsDataURL(file);
+    });
+
+    showToast(`成功导入图片附件`);
+  };
+
+  const removeFormSinglePhoto = (itemId, photoIndex) => {
+    setFormChecklist(formChecklist.map(item => {
+      if (item.id === itemId) {
+        const remainingPhotos = (item.photos || []).filter((_, idx) => idx !== photoIndex);
+        return { ...item, photos: remainingPhotos };
+      }
+      return item;
+    }));
+    showToast('已移除该张照片');
+  };
+
+  const filteredReports = reports.filter(rep => {
+    const matchOrder = rep.orderNo.toLowerCase().includes(searchFilters.orderNo.toLowerCase());
+    const matchClient = rep.clientCode.toLowerCase().includes(searchFilters.clientCode.toLowerCase()) || 
+                        rep.clientName.toLowerCase().includes(searchFilters.clientCode.toLowerCase());
+    const matchProduct = rep.productName.toLowerCase().includes(searchFilters.productName.toLowerCase());
+    
+    let matchSupplier = true;
+    if (loginRole !== 'business' && searchFilters.supplier) {
+      matchSupplier = rep.factoryName.toLowerCase().includes(searchFilters.supplier.toLowerCase());
+    }
+
+    return matchOrder && matchClient && matchProduct && matchSupplier;
+  });
+
+  const triggerPrint = () => {
+    window.print();
+  };
+
+  // --- 保存电子档 PDF（html2pdf.js 智能分页） ---
+  const handleSavePDF = async () => {
+    const reportEl = document.getElementById('printable-report');
+    if (!reportEl) {
+      showToast('未找到报告内容区域', 'error');
+      return;
+    }
+
+    showToast('正在生成 PDF 电子档，请稍候...');
+
+    try {
+      // 动态加载 html2pdf.js（内置 html2canvas + jsPDF + 智能分页）
+      if (!window.html2pdf) {
+        await new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+          s.onload = resolve;
+          s.onerror = reject;
+          document.head.appendChild(s);
+        });
+      }
+
+      const opt = {
+        margin:       [10, 10, 10, 10], // 上下左右边距 mm
+        filename:     `LAUDTEC_QC_Report_${formBasic.orderNo || 'Export'}_${new Date().toISOString().slice(0,10)}.pdf`,
+        image:        { type: 'jpeg', quality: 0.98 },
+        html2canvas:  { scale: 2, useCORS: true, logging: false, backgroundColor: '#ffffff' },
+        jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' },
+        pagebreak:    { mode: ['avoid-all', 'css', 'legacy'] } // 智能分页：避免截断元素
+      };
+
+      await window.html2pdf().set(opt).from(reportEl).save();
+
+      showToast('✅ PDF 电子档已生成并下载到本地！');
+    } catch (err) {
+      console.error('PDF生成失败:', err);
+      showToast('PDF 生成失败，请使用「打印」功能另存为 PDF', 'error');
+    }
+  };
+
+  // =================== 1. 登录界面渲染 (已移除敏感密码提示) ===================
+  if (!isLoggedIn) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col justify-center items-center p-4 relative overflow-hidden font-sans">
+        {/* 背景炫光装饰 */}
+        <div className="absolute top-[-20%] left-[-20%] w-[60%] h-[60%] rounded-full bg-sky-500/10 blur-[120px]" />
+        <div className="absolute bottom-[-20%] right-[-20%] w-[60%] h-[60%] rounded-full bg-indigo-500/10 blur-[120px]" />
+
+        {/* 登录卡片 */}
+        <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 md:p-8 shadow-2xl relative z-10">
+          <div className="text-center space-y-2 mb-8">
+            <div className="inline-flex bg-gradient-to-r from-sky-500 to-indigo-600 p-3 rounded-2xl shadow-lg shadow-sky-500/20 mb-2">
+              <Layers className="h-8 w-8 text-white" />
+            </div>
+            <h2 className="text-xl md:text-2xl font-extrabold text-white tracking-tight">LAUDTEC 智慧质检平台</h2>
+            <p className="text-xs text-slate-400">请选择对应部门角色并输入密码登录系统</p>
+          </div>
+
+          <form onSubmit={handleLoginSubmit} className="space-y-6">
+            
+            {/* 角色切换按钮组 */}
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider">选择部门角色</label>
+              <div className="grid grid-cols-3 gap-2.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                <button 
+                  type="button"
+                  onClick={() => {
+                    setLoginRole('qc');
+                    setLoginError('');
+                  }}
+                  className={`py-2 px-1 rounded-lg text-xs font-bold transition-all ${
+                    loginRole === 'qc' ? 'bg-sky-600 text-white shadow-md shadow-sky-600/10' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  品质 (QC)
+                </button>
+                <button 
+                  type="button"
+                  onClick={() => {
+                    setLoginRole('procurement');
+                    setLoginError('');
+                  }}
+                  className={`py-2 px-1 rounded-lg text-xs font-bold transition-all ${
+                    loginRole === 'procurement' ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/10' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  采购 (Pro.)
+                </button>
+                <button 
+                  type="button"
+                  onClick={() => {
+                    setLoginRole('business');
+                    setLoginError('');
+                  }}
+                  className={`py-2 px-1 rounded-lg text-xs font-bold transition-all ${
+                    loginRole === 'business' ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/10' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  业务 (Sales)
+                </button>
+              </div>
+            </div>
+
+            {/* 密码输入框 (已移除敏感密码提示) */}
+            <div className="space-y-2">
+              <div className="flex justify-between items-center">
+                <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider">访问密码 (Password)</label>
+                <span className="text-[10px] text-slate-500 italic">
+                  请输入对应角色的访问密码
+                </span>
+              </div>
+              <div className="relative">
+                <input 
+                  type="password" 
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50 focus:border-sky-500 transition-all font-mono placeholder:text-slate-700"
+                  placeholder="••••••••"
+                  required
+                />
+                <div className="absolute right-3.5 top-3 text-slate-600">
+                  <Lock className="h-4 w-4" />
+                </div>
+              </div>
+            </div>
+
+            {/* 错误提示区域 */}
+            {loginError && (
+              <div className="p-3 bg-rose-950/40 border border-rose-800/50 rounded-xl text-rose-300 text-xs flex items-center space-x-2 animate-shake">
+                <XCircle className="h-4 w-4 text-rose-400 shrink-0" />
+                <span>{loginError}</span>
+              </div>
+            )}
+
+            {/* 登录提交按钮 */}
+            <button 
+              type="submit"
+              className="w-full bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-bold text-sm py-3 px-4 rounded-xl transition shadow-lg shadow-sky-950/50 flex items-center justify-center space-x-2 group"
+            >
+              <span>安全解锁登录 Portal</span>
+              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+            </button>
+          </form>
+
+          {/* 权限及开发提示 */}
+          <div className="mt-8 pt-6 border-t border-slate-800/80 text-center space-y-1">
+            <p className="text-[10px] text-slate-500">外贸商机与飞单控制系统级防御系统</p>
+            <p className="text-[10px] text-slate-600">微信小程序 WeDa 低代码平台无缝集成底层核心</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =================== 2. 主页面渲染 (已登录状态) ===================
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans flex flex-col">
+      {/* 嵌入高保真纯净 PDF 打印机样式控制，排除全部杂质 UI */}
+      <style>{`
+        @media print {
+          body, html {
+            background: #fff !important;
+            color: #000 !important;
+          }
+          header, 
+          .role-selector-banner, 
+          div[class*="border-b border-slate-200"], 
+          div[class*="bg-sky-50"],
+          footer,
+          .print-hidden,
+          button,
+          select,
+          input,
+          .tabs-container,
+          .preset-manager-panel,
+          .action-btn-group {
+            display: none !important;
+          }
+          #printable-report {
+            border: none !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            display: block !important;
+          }
+          tr {
+            page-break-inside: avoid !important;
+          }
+          .photo-grid-container {
+            display: grid !important;
+            grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+            gap: 8px !important;
+            page-break-inside: avoid !important;
+          }
+          img {
+            max-height: 180px !important;
+            page-break-inside: avoid !important;
+          }
+        }
+      `}</style>
+      
+      {/* =================== 顶部导航 & 用户安全登出 =================== */}
+      <header className="bg-slate-950 text-white shadow-xl sticky top-0 z-30 px-4 py-3 flex flex-wrap justify-between items-center print:hidden">
+        <div className="flex items-center space-x-3">
+          <div className="bg-gradient-to-r from-sky-500 to-indigo-600 p-2 rounded-lg">
+            <Layers className="h-6 w-6 text-white" />
+          </div>
+          <div>
+            <h1 className="text-base md:text-lg font-bold tracking-tight flex items-center">
+              LAUDTEC 协同智能质检平台 
+              <span className="ml-2 text-[10px] bg-slate-800 text-sky-400 px-2 py-0.5 rounded border border-sky-400/20 font-mono">
+                System Ver v2.9
+              </span>
+            </h1>
+            <p className="text-xs text-slate-400">外贸供应链系统：品质独立编排 · 采购通晓全局 · 业务安全检索</p>
+          </div>
+        </div>
+
+        {/* 顶部右侧：角色徽章 & 安全退出按钮 */}
+        <div className="flex items-center space-x-3 mt-2 sm:mt-0">
+          <div className="flex items-center space-x-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg text-xs font-semibold">
+            <UserCheck className={`h-4 w-4 ${
+              loginRole === 'qc' ? 'text-sky-400' : loginRole === 'procurement' ? 'text-indigo-400' : 'text-emerald-400'
+            }`} />
+            <span>当前登录:</span>
+            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+              loginRole === 'qc' ? 'bg-sky-500/20 text-sky-300' :
+              loginRole === 'procurement' ? 'bg-indigo-500/20 text-indigo-300' :
+              'bg-emerald-500/20 text-emerald-300'
+            }`}>
+              {loginRole === 'qc' ? '品质管理端 (QC)' : loginRole === 'procurement' ? '公司采购端' : '外贸业务员端'}
+            </span>
+          </div>
+
+          <button 
+            onClick={handleLogout}
+            className="bg-slate-900 hover:bg-rose-950 hover:text-rose-200 text-slate-400 px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-800 hover:border-rose-900 transition flex items-center space-x-1.5"
+            title="退出本次登录"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>退出登录</span>
+          </button>
+        </div>
+      </header>
+
+      {/* =================== 核心角色政策 Banner 提示 =================== */}
+      <div className="bg-sky-50 border-b border-sky-100 px-4 py-2.5 flex items-center justify-between text-xs text-sky-800 print:hidden">
+        <div className="flex items-center space-x-2">
+          <Info className="h-4 w-4 text-sky-500 shrink-0" />
+          <span>
+            {loginRole === 'qc' && "【品质权限已解锁】支持“预设库勾选式点检项配置”、“随时自定义新建检验点”以及“每个项目10张照片连拍录入”。"}
+            {loginRole === 'procurement' && "【采购只读权限已解锁】允许跨库查询，能够查阅包括生产厂家、联系人电话在内的全量底单数据。报告限制修改。"}
+            {loginRole === 'business' && "【业务安全只读权限已解锁】已完美实现系统防飞单隔离，供应商、工厂名称在列表中及 PDF 报告详情中已自动抹除，支持一键切换中英双语版并下载 PDF。"}
+          </span>
+        </div>
+      </div>
+
+      {/* =================== 导航选项卡 =================== */}
+      <div className="border-b border-slate-200 bg-white sticky top-[57px] z-20 flex justify-between items-center px-4 md:px-6 print:hidden">
+        <div className="flex space-x-4">
+          <button 
+            onClick={() => setActiveTab('list')}
+            className={`py-3 px-4 font-medium text-sm border-b-2 transition flex items-center space-x-1.5 ${
+              activeTab === 'list' ? 'border-sky-600 text-sky-600' : 'border-transparent text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            <Search className="h-4 w-4" />
+            <span>1. 质检检索目录目录</span>
+          </button>
+
+          {/* 核心：非品质 QC 角色将完全不可见、且不可访问“录入端点检”选项卡，彻底防篡改 */}
+          {loginRole === 'qc' && (
+            <button 
+              onClick={() => {
+                if(currentReportId) {
+                  setActiveTab('input');
+                } else {
+                  handleCreateNewInit();
+                }
+              }}
+              className={`py-3 px-4 font-medium text-sm border-b-2 transition flex items-center space-x-1.5 ${
+                activeTab === 'input' ? 'border-sky-600 text-sky-600' : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              <Edit3 className="h-4 w-4" />
+              <span>2. 现场QC自定义点检 (判定 & 10张多图)</span>
+            </button>
+          )}
+
+          <button 
+            onClick={() => {
+              loadReportToForm(currentReportId);
+              setActiveTab('report');
+            }}
+            className={`py-3 px-4 font-medium text-sm border-b-2 transition flex items-center space-x-1.5 ${
+              activeTab === 'report' ? 'border-sky-600 text-sky-600' : 'border-transparent text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            <FileText className="h-4 w-4" />
+            <span>3. 查阅中英质检PDF报告</span>
+          </button>
+        </div>
+
+        {activeTab === 'report' && (
+          <div className="flex items-center space-x-2">
+            <button 
+              onClick={handleSavePDF}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-md text-xs font-medium flex items-center space-x-1 shadow transition"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>保存电子档 PDF</span>
+            </button>
+            <button 
+              onClick={triggerPrint}
+              className="bg-sky-600 hover:bg-sky-700 text-white px-3 py-1.5 rounded-md text-xs font-medium flex items-center space-x-1 shadow transition animate-pulse-light"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>打印报告</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* =================== 主体内容展示区 =================== */}
+      <main className="flex-1 p-4 md:p-6 max-w-7xl mx-auto w-full">
+        
+        {/* TAB 1: 检索目录大底 */}
+        {activeTab === 'list' && (
+          <div className="space-y-6">
+            {/* 检索卡片 */}
+            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+              <div className="flex items-center space-x-2 mb-4 text-slate-700">
+                <Filter className="h-4 w-4 text-sky-500" />
+                <h3 className="font-bold text-sm">多功能检索过滤器 / Filter Directory</h3>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">产品订单号 / PO No.</label>
+                  <input 
+                    type="text" 
+                    value={searchFilters.orderNo}
+                    onChange={(e) => setSearchFilters({ ...searchFilters, orderNo: e.target.value })}
+                    className="w-full text-xs bg-slate-50 border border-slate-200 rounded px-2.5 py-2 focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    placeholder="请输入订单号，如: LD2026..."
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">客户编码/名称 / Client</label>
+                  <input 
+                    type="text" 
+                    value={searchFilters.clientCode}
+                    onChange={(e) => setSearchFilters({ ...searchFilters, clientCode: e.target.value })}
+                    className="w-full text-xs bg-slate-50 border border-slate-200 rounded px-2.5 py-2 focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    placeholder="客户代码/名"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">产品名称 / Product Name</label>
+                  <input 
+                    type="text" 
+                    value={searchFilters.productName}
+                    onChange={(e) => setSearchFilters({ ...searchFilters, productName: e.target.value })}
+                    className="w-full text-xs bg-slate-50 border border-slate-200 rounded px-2.5 py-2 focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    placeholder="如：电脑包/皮套"
+                  />
+                </div>
+
+                {/* 供应商检索：业务员角色模式下自动锁闭，防止刺探供应商信息 */}
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">
+                    供应商信息 / Supplier {loginRole === 'business' && " (安全锁定)"}
+                  </label>
+                  {loginRole === 'business' ? (
+                    <div className="flex items-center space-x-1.5 w-full bg-slate-100 text-slate-400 border border-slate-200 rounded px-2.5 py-2 cursor-not-allowed">
+                      <Lock className="h-3 w-3 text-rose-500" />
+                      <span className="text-[11px] font-medium text-rose-600/80">业务端已拦截隐私字段</span>
+                    </div>
+                  ) : (
+                    <input 
+                      type="text" 
+                      value={searchFilters.supplier}
+                      onChange={(e) => setSearchFilters({ ...searchFilters, supplier: e.target.value })}
+                      className="w-full text-xs bg-slate-50 border border-slate-200 rounded px-2.5 py-2 focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                      placeholder="检索代工厂商名称"
+                    />
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* 表格目录 */}
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+                <div>
+                  <span className="text-xs font-bold text-slate-500">已检索出符合条件的历史报告:</span>
+                  <span className="ml-2 bg-sky-100 text-sky-800 text-xs font-extrabold px-2 py-0.5 rounded-full">
+                    {filteredReports.length} 份
+                  </span>
+                </div>
+
+                {loginRole === 'qc' && (
+                  <button 
+                    onClick={handleCreateNewInit}
+                    className="bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center space-x-1 transition"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>现场新建质检表</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-500 border-b border-slate-200">
+                      <th className="py-3 px-4 font-bold">订单号 (PO)</th>
+                      <th className="py-3 px-4 font-bold">客户编码 (Client)</th>
+                      <th className="py-3 px-4 font-bold">产品名称 (Product)</th>
+                      
+                      {/* 核心：业务员模式下彻底不渲染供应商一列，防止其查阅 */}
+                      {loginRole !== 'business' && (
+                        <th className="py-3 px-4 font-bold text-indigo-600">
+                          供应商工厂 (Supplier) [隐私机密]
+                        </th>
+                      )}
+
+                      <th className="py-3 px-4 font-bold">验货日期</th>
+                      <th className="py-3 px-4 font-bold">点检项数</th>
+                      <th className="py-3 px-4 font-bold">质检结果</th>
+                      <th className="py-3 px-4 font-bold text-center">系统操作</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredReports.length === 0 ? (
+                      <tr>
+                        <td colSpan={loginRole === 'business' ? 7 : 8} className="text-center py-8 text-slate-400 italic">
+                          没有找到符合检索条件的质检报告件。
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredReports.map((rep) => (
+                        <tr 
+                          key={rep.id} 
+                          onClick={() => {
+                            setCurrentReportId(rep.id);
+                            loadReportToForm(rep.id);
+                            setActiveTab('report');
+                            showToast(`已成功载入检验单 ${rep.orderNo}`);
+                          }}
+                          className={`hover:bg-sky-50/40 cursor-pointer transition ${currentReportId === rep.id ? 'bg-sky-50/10' : ''}`}
+                        >
+                          <td className="py-3 px-4 font-bold text-slate-800">{rep.orderNo}</td>
+                          <td className="py-3 px-4 text-slate-600">
+                            <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded text-[10px]">
+                              {rep.clientCode}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 font-medium text-slate-800">{rep.productName}</td>
+                          
+                          {/* 核心：业务员隐藏单元格字段 */}
+                          {loginRole !== 'business' && (
+                            <td className="py-3 px-4 text-indigo-700 font-semibold">
+                              {rep.factoryName}
+                            </td>
+                          )}
+
+                          <td className="py-3 px-4 text-slate-500">{rep.inspectDate}</td>
+                          <td className="py-3 px-4">
+                            <span className="bg-slate-100 text-slate-600 px-2 py-1 rounded font-bold font-mono">
+                              {rep.checklist?.length || 0} 项点检
+                            </span>
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              rep.inspectResult === 'ACCEPT' ? 'bg-emerald-100 text-emerald-800' :
+                              rep.inspectResult === 'REJECT' ? 'bg-rose-100 text-rose-800' :
+                              'bg-amber-100 text-amber-800'
+                            }`}>
+                              {rep.inspectResult === 'ACCEPT' ? '✓ 允收' : rep.inspectResult === 'REJECT' ? '✗ 拒收' : '□ 待定'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-center" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex items-center justify-center space-x-2">
+                              <button 
+                                onClick={() => {
+                                  setCurrentReportId(rep.id);
+                                  loadReportToForm(rep.id);
+                                  setActiveTab('report');
+                                }}
+                                className="text-sky-600 hover:text-sky-800 p-1 flex items-center space-x-0.5 bg-sky-50 rounded"
+                              >
+                                <Eye className="h-3 w-3" />
+                                <span className="text-[10px]">查看</span>
+                              </button>
+
+                              {/* QC 具有修改编辑和删除权 */}
+                              {loginRole === 'qc' && (
+                                <>
+                                  <button 
+                                    onClick={() => {
+                                      setCurrentReportId(rep.id);
+                                      loadReportToForm(rep.id);
+                                      setActiveTab('input');
+                                    }}
+                                    className="text-amber-600 hover:text-amber-800 p-1 flex items-center space-x-0.5 bg-amber-50 rounded"
+                                  >
+                                    <Edit3 className="h-3 w-3" />
+                                    <span className="text-[10px]">编辑</span>
+                                  </button>
+                                  <button 
+                                    onClick={(e) => handleDeleteReport(rep.id, e)}
+                                    className="text-rose-600 hover:text-rose-800 p-1 flex items-center bg-rose-50 rounded"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: QC 动态选择与创建录入 */}
+        {activeTab === 'input' && loginRole === 'qc' && (
+          <div className="space-y-6 max-w-4xl mx-auto">
+            
+            {/* 基本货品表单 */}
+            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+              <h3 className="text-sm font-semibold text-slate-900 border-l-4 border-sky-500 pl-2 mb-4">基本货品及订单信息录入</h3>
+              
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">选择商品类别 (预置模板Excel)</label>
+                  <select 
+                    value={formBasic.categoryCode} 
+                    onChange={(e) => {
+                      const cat = PRODUCT_CATEGORIES.find(c => c.code === e.target.value);
+                      setFormBasic({ ...formBasic, categoryCode: e.target.value, categoryName: cat ? cat.name : '' });
+                    }}
+                    className="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 font-semibold"
+                  >
+                    {PRODUCT_CATEGORIES.map(cat => (
+                      <option key={cat.code} value={cat.code}>{cat.code} - {cat.name} ({cat.parent})</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">产品中文名称</label>
+                  <input 
+                    type="text" 
+                    value={formBasic.productName}
+                    onChange={(e) => setFormBasic({ ...formBasic, productName: e.target.value })}
+                    className="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800"
+                    placeholder="请输入产品中文名"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">产品英文名称 (用于英文版PDF)</label>
+                  <input 
+                    type="text" 
+                    value={formBasic.productNameEn}
+                    onChange={(e) => setFormBasic({ ...formBasic, productNameEn: e.target.value })}
+                    className="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800"
+                    placeholder="English Product Name"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">PO 号 / 订单号</label>
+                  <input 
+                    type="text" 
+                    value={formBasic.orderNo}
+                    onChange={(e) => setFormBasic({ ...formBasic, orderNo: e.target.value })}
+                    className="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                    placeholder="订单号"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">客户名称 (Client Name)</label>
+                  <input 
+                    type="text" 
+                    value={formBasic.clientName}
+                    onChange={(e) => setFormBasic({ ...formBasic, clientName: e.target.value })}
+                    className="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">客户编码 (Client Code)</label>
+                  <input 
+                    type="text" 
+                    value={formBasic.clientCode}
+                    onChange={(e) => setFormBasic({ ...formBasic, clientCode: e.target.value })}
+                    className="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-indigo-600 mb-1">生产工厂名称 (Supplier) [采购端可见]</label>
+                  <input 
+                    type="text" 
+                    value={formBasic.factoryName}
+                    onChange={(e) => setFormBasic({ ...formBasic, factoryName: e.target.value })}
+                    className="w-full text-xs bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2 font-medium text-indigo-900"
+                    placeholder="输入实际工厂名，业务端自动过滤"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-indigo-600 mb-1">工厂联系方式 (Contact) [采购端可见]</label>
+                  <input 
+                    type="text" 
+                    value={formBasic.factoryContact}
+                    onChange={(e) => setFormBasic({ ...formBasic, factoryContact: e.target.value })}
+                    className="w-full text-xs bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2 text-indigo-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">验货日期</label>
+                  <input 
+                    type="date" 
+                    value={formBasic.inspectDate}
+                    onChange={(e) => setFormBasic({ ...formBasic, inspectDate: e.target.value })}
+                    className="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 大货明细行 */}
+            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="text-sm font-semibold text-slate-900 border-l-4 border-sky-500 pl-2">大货规格明细 (Specification Details)</h3>
+                <button 
+                  onClick={addFormItemRow}
+                  className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1 rounded-md text-xs font-medium flex items-center space-x-1"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>添加规格行</span>
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                      <th className="py-2 px-3">规格</th>
+                      <th className="py-2 px-3">英文规格</th>
+                      <th className="py-2 px-3">颜色</th>
+                      <th className="py-2 px-3">英文颜色</th>
+                      <th className="py-2 px-3">订单总数</th>
+                      <th className="py-2 px-3">已完工</th>
+                      <th className="py-2 px-3">现场大货备注</th>
+                      <th className="py-2 px-3 text-center">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {formItemRows.map((row) => (
+                      <tr key={row.id}>
+                        <td className="py-1 px-2">
+                          <input type="text" value={row.spec} onChange={(e) => updateFormItemRow(row.id, 'spec', e.target.value)} className="w-full bg-transparent border-b border-slate-200 py-1 text-xs text-slate-800" />
+                        </td>
+                        <td className="py-1 px-2">
+                          <input type="text" value={row.specEn} onChange={(e) => updateFormItemRow(row.id, 'specEn', e.target.value)} className="w-full bg-transparent border-b border-slate-200 py-1 text-xs text-slate-800" />
+                        </td>
+                        <td className="py-1 px-2">
+                          <input type="text" value={row.color} onChange={(e) => updateFormItemRow(row.id, 'color', e.target.value)} className="w-full bg-transparent border-b border-slate-200 py-1 text-xs text-slate-800" />
+                        </td>
+                        <td className="py-1 px-2">
+                          <input type="text" value={row.colorEn} onChange={(e) => updateFormItemRow(row.id, 'colorEn', e.target.value)} className="w-full bg-transparent border-b border-slate-200 py-1 text-xs text-slate-800" />
+                        </td>
+                        <td className="py-1 px-2 w-16">
+                          <input type="number" value={row.qty} onChange={(e) => updateFormItemRow(row.id, 'qty', e.target.value)} className="w-full bg-transparent border-b border-slate-200 py-1 text-xs text-slate-800 font-bold" />
+                        </td>
+                        <td className="py-1 px-2 w-16">
+                          <input type="number" value={row.finishedQty} onChange={(e) => updateFormItemRow(row.id, 'finishedQty', e.target.value)} className="w-full bg-transparent border-b border-slate-200 py-1 text-xs text-slate-800" />
+                        </td>
+                        <td className="py-1 px-2">
+                          <input type="text" value={row.remarks} onChange={(e) => updateFormItemRow(row.id, 'remarks', e.target.value)} className="w-full bg-transparent border-b border-slate-200 py-1 text-xs text-slate-600" />
+                        </td>
+                        <td className="py-1 px-2 text-center">
+                          <button onClick={() => removeFormItemRow(row.id)} className="text-rose-500 p-1">
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* AQL标准 */}
+            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+              <h3 className="text-sm font-semibold text-slate-900 border-l-4 border-sky-500 pl-2 mb-4">AQL 抽样标准与缺陷统计</h3>
+              
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">检验一般检查水平</label>
+                  <input type="text" value={formBasic.aqlLevel} onChange={(e) => setFormBasic({ ...formBasic, aqlLevel: e.target.value })} className="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">应抽样数 (Sample Size)</label>
+                  <input type="number" value={formBasic.sampleSize} onChange={(e) => setFormBasic({ ...formBasic, sampleSize: e.target.value })} className="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sky-600 font-bold" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">允收判定标准 AQL</label>
+                  <div className="grid grid-cols-3 gap-1">
+                    <input type="text" value={formBasic.aqlCr} onChange={(e) => setFormBasic({ ...formBasic, aqlCr: e.target.value })} className="text-center text-xs bg-slate-50 border rounded py-1" placeholder="CR" />
+                    <input type="text" value={formBasic.aqlMaj} onChange={(e) => setFormBasic({ ...formBasic, aqlMaj: e.target.value })} className="text-center text-xs bg-slate-50 border rounded py-1" placeholder="MAJ" />
+                    <input type="text" value={formBasic.aqlMin} onChange={(e) => setFormBasic({ ...formBasic, aqlMin: e.target.value })} className="text-center text-xs bg-slate-50 border rounded py-1" placeholder="MIN" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">最终决策</label>
+                  <select value={formDefects.decision} onChange={(e) => setFormDefects({ ...formDefects, decision: e.target.value })} className="w-full text-xs font-semibold border-2 rounded-lg px-3 py-2 bg-slate-50 border-slate-200">
+                    <option value="ACCEPT">✓ 允收 (ACCEPT)</option>
+                    <option value="REJECT">✗ 拒收 (REJECT)</option>
+                    <option value="PENDING">□ 待定 (PENDING)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="bg-slate-50 rounded-xl p-4 border border-slate-100">
+                <p className="text-xs font-medium text-slate-600 mb-2">本次检验发现缺陷数量：</p>
+                <div className="grid grid-cols-3 gap-4 text-center mb-3">
+                  <div className="bg-white p-2 rounded-lg border">
+                    <span className="text-[10px] text-slate-400 font-bold block">严重 (CR)</span>
+                    <div className="flex items-center justify-center space-x-2 mt-1">
+                      <button onClick={() => setFormDefects({ ...formDefects, critical: Math.max(0, formDefects.critical - 1) })} className="px-2 py-0.5 bg-slate-100 rounded text-xs">-</button>
+                      <span className="font-bold text-slate-800 text-sm">{formDefects.critical}</span>
+                      <button onClick={() => setFormDefects({ ...formDefects, critical: formDefects.critical + 1 })} className="px-2 py-0.5 bg-slate-100 rounded text-xs">+</button>
+                    </div>
+                  </div>
+                  <div className="bg-white p-2 rounded-lg border">
+                    <span className="text-[10px] text-amber-500 font-bold block">主要 (MAJ)</span>
+                    <div className="flex items-center justify-center space-x-2 mt-1">
+                      <button onClick={() => setFormDefects({ ...formDefects, major: Math.max(0, formDefects.major - 1) })} className="px-2 py-0.5 bg-slate-100 rounded text-xs">-</button>
+                      <span className="font-bold text-amber-600 text-sm">{formDefects.major}</span>
+                      <button onClick={() => setFormDefects({ ...formDefects, major: formDefects.major + 1 })} className="px-2 py-0.5 bg-slate-100 rounded text-xs">+</button>
+                    </div>
+                  </div>
+                  <div className="bg-white p-2 rounded-lg border">
+                    <span className="text-[10px] text-sky-500 font-bold block">次要 (MIN)</span>
+                    <div className="flex items-center justify-center space-x-2 mt-1">
+                      <button onClick={() => setFormDefects({ ...formDefects, minor: Math.max(0, formDefects.minor - 1) })} className="px-2 py-0.5 bg-slate-100 rounded text-xs">-</button>
+                      <span className="font-bold text-sky-600 text-sm">{formDefects.minor}</span>
+                      <button onClick={() => setFormDefects({ ...formDefects, minor: formDefects.minor + 1 })} className="px-2 py-0.5 bg-slate-100 rounded text-xs">+</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">主要不合格点中文描述：</label>
+                    <textarea rows="3" value={formDefects.majorNotes} onChange={(e) => setFormDefects({ ...formDefects, majorNotes: e.target.value })} className="w-full text-xs bg-white border border-slate-200 rounded-lg p-2 focus:ring-1 focus:ring-sky-500 focus:outline-none" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 mb-1">English Deficiency Description：</label>
+                    <textarea rows="3" value={formDefects.majorNotesEn} onChange={(e) => setFormDefects({ ...formDefects, majorNotesEn: e.target.value })} className="w-full text-xs bg-white border border-slate-200 rounded-lg p-2 focus:ring-1 focus:ring-sky-500 focus:outline-none" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 点检项目自主管理 */}
+            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-950 flex items-center">
+                    <Settings className="h-4 w-4 mr-2 text-sky-600" />
+                    本次质检判定项管理 (Checklist Builder)
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-1">您可以自由勾选预设项目，或者手动新建不限制名称的自定义点检项。</p>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button 
+                    type="button"
+                    onClick={() => setShowPresetManager(!showPresetManager)}
+                    className="bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold px-3 py-1.5 rounded-lg border border-sky-200/50 flex items-center space-x-1.5 transition"
+                  >
+                    <FolderPlus className="h-3.5 w-3.5" />
+                    <span>{showPresetManager ? '隐藏预置点检库' : '从标准库选择/勾选项目'}</span>
+                  </button>
+
+                  <button 
+                    type="button"
+                    onClick={fillAllPresets}
+                    className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg transition"
+                  >
+                    一键加载全13项
+                  </button>
+
+                  <button 
+                    type="button"
+                    onClick={clearAllChecklist}
+                    className="bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-rose-200/30 transition"
+                  >
+                    清空清单
+                  </button>
+                </div>
+              </div>
+
+              {/* 预设项目勾选面板 */}
+              {showPresetManager && (
+                <div className="bg-slate-50 rounded-xl p-4 border border-slate-200/70 space-y-4">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-bold text-slate-700 flex items-center">
+                      <Check className="h-4 w-4 text-emerald-600 mr-1" />
+                      点击对应项快速【勾选载入】或【取消载入】：
+                    </span>
+                    <button onClick={() => setShowPresetManager(false)} className="text-xs text-slate-400 hover:text-slate-600">关闭面板 ×</button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {['包装检查', '外观与工艺', '现场测试'].map((catName) => (
+                      <div key={catName} className="space-y-2">
+                        <span className="text-xs font-extrabold text-slate-500 block border-b pb-1">{catName}</span>
+                        <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                          {MASTER_TEMPLATE_CHECKLIST.filter(p => p.category === catName).map((preset) => {
+                            const isAdded = formChecklist.some(item => item.item === preset.item);
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                onClick={() => togglePresetItem(preset)}
+                                className={`w-full text-left p-2 rounded text-[11px] transition border flex justify-between items-center ${
+                                  isAdded 
+                                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-medium' 
+                                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                                }`}
+                              >
+                                <span>{preset.item}</span>
+                                {isAdded ? (
+                                  <CheckCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                                ) : (
+                                  <PlusCircle className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* 手动创建自定义点检项表单 */}
+              <form onSubmit={handleCreateCustomItem} className="bg-white p-4 rounded-xl border border-dashed border-slate-300 space-y-3">
+                <span className="text-xs font-bold text-slate-800 flex items-center">
+                  <PlusCircle className="h-4 w-4 text-indigo-500 mr-1.5" />
+                  现场追加「自定义特殊检验项目」:
+                </span>
+                
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">所属大分类</label>
+                    <select 
+                      value={newCustomItem.category} 
+                      onChange={(e) => setNewCustomItem({ ...newCustomItem, category: e.target.value })}
+                      className="w-full text-xs bg-slate-50 border border-slate-200 rounded px-2 py-1.5"
+                    >
+                      <option value="包装检查">包装检查 (Packaging Check)</option>
+                      <option value="外观与工艺">外观与工艺 (Cosmetics Check)</option>
+                      <option value="现场测试">现场测试 (On-site Test)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">项目中文名称 (Item Name CN)</label>
+                    <input 
+                      type="text" 
+                      value={newCustomItem.item}
+                      onChange={(e) => setNewCustomItem({ ...newCustomItem, item: e.target.value })}
+                      className="w-full text-xs bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5"
+                      placeholder="如：包装抗压承重"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">项目英文名称 (Item Name EN)</label>
+                    <input 
+                      type="text" 
+                      value={newCustomItem.itemEn}
+                      onChange={(e) => setNewCustomItem({ ...newCustomItem, itemEn: e.target.value })}
+                      className="w-full text-xs bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5"
+                      placeholder="e.g. Package Load Test"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">检验操作标准/操作指令 (中文)</label>
+                    <input 
+                      type="text" 
+                      value={newCustomItem.instruction}
+                      onChange={(e) => setNewCustomItem({ ...newCustomItem, instruction: e.target.value })}
+                      className="w-full text-xs bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5"
+                      placeholder="请输入具体的检验工艺、判定细节"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Instruction / Spec (English)</label>
+                    <input 
+                      type="text" 
+                      value={newCustomItem.instructionEn}
+                      onChange={(e) => setNewCustomItem({ ...newCustomItem, instructionEn: e.target.value })}
+                      className="w-full text-xs bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5"
+                      placeholder="Detail instruction for English report PDF"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <button 
+                    type="submit"
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-lg flex items-center space-x-1.5 transition shadow-sm"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>确认加入判定表</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* 点检清单判定及拍照 */}
+            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-4">
+              <div className="flex justify-between items-center border-b pb-3 border-slate-100">
+                <span className="text-xs font-bold text-slate-800">
+                  当前处于活跃状态的点检清单 ({formChecklist.length} 项)
+                </span>
+                {formChecklist.length === 0 && (
+                  <span className="text-xs text-rose-500 font-bold">⚠️ 清单目前为空，请使用上方面板添加项目！</span>
+                )}
+              </div>
+
+              <div className="space-y-4">
+                {formChecklist.map((item, chkIdx) => {
+                  const itemPhotos = item.photos || [];
+                  return (
+                    <div key={item.id || chkIdx} className="p-4 bg-slate-50 rounded-lg border border-slate-200 flex flex-col gap-4">
+                      
+                      <div className="flex flex-col md:flex-row justify-between gap-3 items-start md:items-center">
+                        <div className="flex-1">
+                          <div className="flex items-center space-x-2">
+                            <span className="bg-slate-200 text-slate-700 font-bold px-2 py-0.5 rounded text-[10px]">{item.category}</span>
+                            <h4 className="text-xs font-bold text-slate-800">{chkIdx + 1}. {item.item} / {item.itemEn}</h4>
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-1">【指令】{item.instruction}</p>
+                          <p className="text-[11px] text-slate-400 italic mt-0.5">【En】{item.instructionEn}</p>
+                        </div>
+
+                        {/* 状态判定与移除选项按钮 */}
+                        <div className="flex items-center space-x-3 shrink-0 self-start md:self-auto">
+                          <div className="flex bg-slate-200 p-0.5 rounded-lg border text-xs font-bold">
+                            <button onClick={() => handleFormCheckStatus(item.id, 'OK')} className={`px-2.5 py-1 rounded transition ${item.status === 'OK' ? 'bg-emerald-600 text-white shadow' : 'text-slate-500 hover:text-slate-800'}`}>OK</button>
+                            <button onClick={() => handleFormCheckStatus(item.id, 'NG')} className={`px-2.5 py-1 rounded transition ${item.status === 'NG' ? 'bg-rose-600 text-white shadow' : 'text-slate-500 hover:text-slate-800'}`}>NG</button>
+                            <button onClick={() => handleFormCheckStatus(item.id, 'NA')} className={`px-2.5 py-1 rounded transition ${item.status === 'NA' ? 'bg-slate-400 text-white shadow' : 'text-slate-500 hover:text-slate-800'}`}>N/A</button>
+                          </div>
+
+                          {/* 移除点检 */}
+                          <button 
+                            type="button"
+                            onClick={() => removeChecklistItem(item.id)}
+                            className="text-slate-400 hover:text-rose-600 p-1 bg-white hover:bg-rose-50 border rounded transition"
+                            title="排除该项目"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* 图片附件 */}
+                      <div className="bg-white p-3 rounded-lg border border-slate-100">
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-[11px] font-bold text-slate-500 flex items-center">
+                            <ImageIcon className="h-3.5 w-3.5 mr-1 text-sky-500" />
+                            现场照片佐证栏 ({itemPhotos.length} / 10 张)
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2.5 items-center">
+                          {itemPhotos.map((photoUrl, pIndex) => (
+                            <div key={pIndex} className="relative w-16 h-16 border border-slate-200 rounded-lg overflow-hidden group shadow-sm bg-slate-50 shrink-0">
+                              <img src={photoUrl} alt={`佐证-${pIndex}`} className="w-full h-full object-cover" />
+                              <button 
+                                type="button"
+                                onClick={() => removeFormSinglePhoto(item.id, pIndex)} 
+                                className="absolute inset-0 bg-black/70 text-white text-[10px] opacity-0 group-hover:opacity-100 transition duration-150 flex flex-col items-center justify-center font-bold"
+                              >
+                                <Trash2 className="h-3.5 w-3.5 mb-0.5" />
+                                <span>删除</span>
+                              </button>
+                              <span className="absolute bottom-0 right-0 bg-black/60 text-white px-1 text-[8px] rounded-tl font-mono">
+                                {pIndex + 1}
+                              </span>
+                            </div>
+                          ))}
+
+                          {itemPhotos.length < 10 && (
+                            <label className="w-16 h-16 border-2 border-dashed border-slate-300 rounded-lg hover:border-sky-500 hover:bg-sky-50 flex flex-col items-center justify-center text-slate-400 hover:text-sky-600 cursor-pointer transition shrink-0">
+                              <Upload className="h-4 w-4" />
+                              <span className="text-[9px] mt-1 font-semibold">添加 ({itemPhotos.length}/10)</span>
+                              <input 
+                                type="file" 
+                                accept="image/*" 
+                                multiple 
+                                onChange={(e) => handleFormPhotoUpload(item.id, e)} 
+                                className="hidden" 
+                              />
+                            </label>
+                          )}
+                        </div>
+                      </div>
+
+                      <input 
+                        type="text" 
+                        placeholder="补充该项目发现的具体工艺瑕疵点、不合格数记录..." 
+                        value={item.remark || ''}
+                        onChange={(e) => handleFormCheckRemark(item.id, e.target.value)}
+                        className="w-full text-xs bg-white border border-slate-200 rounded px-3 py-1.5 text-slate-600 focus:outline-none"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 提交 */}
+            <div className="bg-white rounded-xl border border-slate-200 p-4 text-center shadow-sm">
+              <button 
+                onClick={handleSaveReport}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-8 py-3 rounded-lg shadow-md transition"
+              >
+                保存此份质检数据并返回目录中心 (Save Report)
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: 报告中英 PDF 预览页 */}
+        {activeTab === 'report' && (
+          <div className="space-y-4">
+            
+            {/* 中英文快速一键切换 */}
+            <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between print:hidden">
+              <div className="flex items-center space-x-2">
+                <Languages className="h-4 w-4 text-sky-600" />
+                <span className="text-xs font-bold text-slate-700">报告语言切换 / Language Toggle:</span>
+              </div>
+              <div className="flex space-x-1.5 bg-slate-100 p-1 rounded-lg">
+                <button 
+                  onClick={() => setReportLang('zh')} 
+                  className={`text-xs font-bold px-4 py-1.5 rounded-md transition ${reportLang === 'zh' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                >
+                  🇨🇳 中文版报告
+                </button>
+                <button 
+                  onClick={() => setReportLang('en')} 
+                  className={`text-xs font-bold px-4 py-1.5 rounded-md transition ${reportLang === 'en' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                >
+                  🇺🇸 English Version
+                </button>
+              </div>
+            </div>
+
+            {/* A4 质检报告排版 */}
+            <div className="max-w-4xl mx-auto bg-white p-6 md:p-10 shadow-lg border border-slate-200 rounded-xl print:p-0 print:border-0 print:shadow-none" id="printable-report">
+              
+              {/* 报告头 */}
+              <div className="border-b-4 border-slate-800 pb-4 mb-6">
+                <div className="flex justify-between items-start">
+                  <div>
+                    {reportLang === 'zh' ? (
+                      <>
+                        <h2 className="text-xl font-bold text-slate-900 tracking-wide uppercase">LAUDTEC GROUP 产 品 检 验 报 告</h2>
+                        <h3 className="text-xs text-slate-500 font-mono">品质管理中心质检专用 · 具备法律追溯效益</h3>
+                      </>
+                    ) : (
+                      <>
+                        <h2 className="text-xl font-bold text-slate-900 tracking-wide uppercase">LAUDTEC GROUP - QUALITY AUDIT REPORT</h2>
+                        <h3 className="text-xs text-slate-500 font-mono">Issued by QC Management Center · Globally Recognized</h3>
+                      </>
+                    )}
+                  </div>
+                  <div className="text-right">
+                    <span className="text-xs text-slate-400 font-mono">PO / REPORT NO: {formBasic.orderNo || 'N/A'}</span>
+                    <p className="text-sm font-bold text-slate-800 mt-1">LAUDTEC GROUP LTD</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* 报告基本资料 */}
+              <div className="mb-6">
+                <h4 className="bg-slate-100 px-2 py-1 text-xs font-bold text-slate-800 border-l-4 border-slate-800 mb-2">
+                  {reportLang === 'zh' ? '基本信息 / General Information' : 'General Information'}
+                </h4>
+                <table className="w-full text-xs border-collapse border border-slate-200">
+                  <tbody>
+                    <tr>
+                      <td className="border border-slate-200 bg-slate-50 p-2 font-bold w-1/6">
+                        {reportLang === 'zh' ? '产品名称 (Product)' : 'Product Name'}
+                      </td>
+                      <td className="border border-slate-200 p-2 w-2/6">
+                        {reportLang === 'zh' ? formBasic.productName : (formBasic.productNameEn || formBasic.productName)}
+                      </td>
+                      <td className="border border-slate-200 bg-slate-50 p-2 font-bold w-1/6">
+                        {reportLang === 'zh' ? '商品大类 (Category)' : 'Category'}
+                      </td>
+                      <td className="border border-slate-200 p-2 w-2/6">
+                        {formBasic.categoryCode} - {reportLang === 'zh' ? formBasic.categoryName : (formBasic.categoryNameEn || formBasic.categoryName)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="border border-slate-200 bg-slate-50 p-2 font-bold">
+                        {reportLang === 'zh' ? '订单号 (PO No.)' : 'PO Number'}
+                      </td>
+                      <td className="border border-slate-200 p-2">{formBasic.orderNo || 'N/A'}</td>
+                      <td className="border border-slate-200 bg-slate-50 p-2 font-bold">
+                        {reportLang === 'zh' ? '验货日期 (Date)' : 'Inspection Date'}
+                      </td>
+                      <td className="border border-slate-200 p-2">{formBasic.inspectDate}</td>
+                    </tr>
+                    <tr>
+                      <td className="border border-slate-200 bg-slate-50 p-2 font-bold">
+                        {reportLang === 'zh' ? '客户 (Client)' : 'Client Name'}
+                      </td>
+                      <td className="border border-slate-200 p-2">{formBasic.clientName} ({formBasic.clientCode})</td>
+                      
+                      <td className="border border-slate-200 bg-slate-50 p-2 font-bold text-slate-800">
+                        {loginRole === 'business' 
+                          ? (reportLang === 'zh' ? '出货性质' : 'Shipment Type') 
+                          : (reportLang === 'zh' ? '供应商工厂 (Supplier)' : 'Supplier Factory')}
+                      </td>
+                      <td className="border border-slate-200 p-2 font-bold">
+                        {loginRole === 'business' ? (
+                          <span className="text-emerald-600">{reportLang === 'zh' ? '外贸正常出货' : 'Standard Export'}</span>
+                        ) : (
+                          <span className="text-indigo-600">{formBasic.factoryName || 'N/A'}</span>
+                        )}
+                      </td>
+                    </tr>
+
+                    {loginRole !== 'business' && (
+                      <tr className="bg-indigo-50/20">
+                        <td className="border border-slate-200 bg-indigo-50/50 p-2 font-bold text-indigo-700">
+                          {reportLang === 'zh' ? '工厂机密联系电话' : 'Supplier Contact'}
+                        </td>
+                        <td className="border border-slate-200 p-2 text-indigo-900 font-mono" colSpan="3">
+                          {formBasic.factoryContact || '未建档'} (仅对采购和品质端开放)
+                        </td>
+                      </tr>
+                    )}
+
+                    <tr>
+                      <td className="border border-slate-200 bg-slate-50 p-2 font-bold">
+                        {reportLang === 'zh' ? '检验员 (Inspector)' : 'QC Inspector'}
+                      </td>
+                      <td className="border border-slate-200 p-2">{formBasic.inspector}</td>
+                      <td className="border border-slate-200 bg-slate-50 p-2 font-bold">
+                        {reportLang === 'zh' ? '判定结果' : 'Final Decision'}
+                      </td>
+                      <td className="border border-slate-200 p-2">
+                        <span className={`font-bold px-2 py-0.5 rounded text-xs inline-block ${
+                          formDefects.decision === 'ACCEPT' ? 'bg-emerald-100 text-emerald-800' :
+                          formDefects.decision === 'REJECT' ? 'bg-rose-100 text-rose-800' :
+                          'bg-amber-100 text-amber-800'
+                        }`}>
+                          {formDefects.decision === 'ACCEPT' 
+                            ? (reportLang === 'zh' ? '✓ 允收 (ACCEPT)' : '✓ PASS / ACCEPT') 
+                            : formDefects.decision === 'REJECT' 
+                              ? (reportLang === 'zh' ? '✗ 拒收 (REJECT)' : '✗ FAILED / REJECT') 
+                              : (reportLang === 'zh' ? '□ 待判定 (PENDING)' : '□ PENDING')}
+                        </span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {/* 检验标准 AQL */}
+              <div className="mb-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <h4 className="bg-slate-100 px-2 py-1 text-xs font-bold text-slate-800 border-l-4 border-slate-800 mb-2">
+                    {reportLang === 'zh' ? '检验标准 / Inspection Standard' : 'Inspection Standards (AQL)'}
+                  </h4>
+                  <div className="border border-slate-200 p-3 rounded-md text-xs space-y-1 bg-slate-50/50">
+                    <p><strong>{reportLang === 'zh' ? '检验标准级别' : 'Sampling Standard'}</strong>: ANSI_ASQ_Z1.4-2003 Level III</p>
+                    <p><strong>{reportLang === 'zh' ? '一般检查水平' : 'Inspection Level'}</strong>: {formBasic.aqlLevel}</p>
+                    <p><strong>{reportLang === 'zh' ? '抽样数 (Sample Size)' : 'Sample Size'}</strong>: <span className="font-bold text-sky-600">{formBasic.sampleSize} Pcs</span></p>
+                    <p><strong>{reportLang === 'zh' ? '允收判定 AQL 标准' : 'Max Allowed Defects'}</strong>: Ac: {formBasic.aqlCr} / {formBasic.aqlMaj} / {formBasic.aqlMin}</p>
+                  </div>
+                </div>
+
+                <div>
+                  <h4 className="bg-slate-100 px-2 py-1 text-xs font-bold text-slate-800 border-l-4 border-slate-800 mb-2">
+                    {reportLang === 'zh' ? '缺陷汇总 / Defect Statistics Summary' : 'Defect Summary'}
+                  </h4>
+                  <table className="w-full text-xs text-center border-collapse border border-slate-200">
+                    <thead>
+                      <tr className="bg-slate-50">
+                        <th className="border border-slate-200 p-1.5 font-bold">{reportLang === 'zh' ? '严重 (CR)' : 'Critical (CR)'}</th>
+                        <th className="border border-slate-200 p-1.5 font-bold">{reportLang === 'zh' ? '主要 (MAJ)' : 'Major (MAJ)'}</th>
+                        <th className="border border-slate-200 p-1.5 font-bold">{reportLang === 'zh' ? '次要 (MIN)' : 'Minor (MIN)'}</th>
+                        <th className="border border-slate-200 p-1.5 font-bold">{reportLang === 'zh' ? '发现总缺陷' : 'Total Found'}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td className="border border-slate-200 p-2 font-bold text-red-600">{formDefects.critical}</td>
+                        <td className="border border-slate-200 p-2 font-bold text-amber-600">{formDefects.major}</td>
+                        <td className="border border-slate-200 p-2 font-bold text-sky-600">{formDefects.minor}</td>
+                        <td className="border border-slate-200 p-2 font-bold bg-slate-50">{Number(formDefects.critical) + Number(formDefects.major) + Number(formDefects.minor)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* 大货装箱规格明细表 */}
+              <div className="mb-6">
+                <h4 className="bg-slate-100 px-2 py-1 text-xs font-bold text-slate-800 border-l-4 border-slate-800 mb-2">
+                  {reportLang === 'zh' ? '货品装箱明细状况 / Quantity & Specifications Status' : 'Detailed Specifications & Packing Records'}
+                </h4>
+                <table className="w-full text-xs border-collapse border border-slate-200">
+                  <thead>
+                    <tr className="bg-slate-50">
+                      <th className="border border-slate-200 p-2 font-bold text-left">
+                        {reportLang === 'zh' ? '规格型号 / Spec' : 'Spec/Size'}
+                      </th>
+                      <th className="border border-slate-200 p-2 font-bold text-left">
+                        {reportLang === 'zh' ? '颜色' : 'Color'}
+                      </th>
+                      <th className="border border-slate-200 p-2 font-bold text-center">
+                        {reportLang === 'zh' ? '订单总数' : 'Order Qty (Pcs)'}
+                      </th>
+                      <th className="border border-slate-200 p-2 font-bold text-center">
+                        {reportLang === 'zh' ? '已完成装箱' : 'Finished Qty'}
+                      </th>
+                      <th className="border border-slate-200 p-2 font-bold text-left">
+                        {reportLang === 'zh' ? '现场大货状态及返工记录' : 'Onsite Quality & Remolding Log'}
+                      </th>
+                      <th className="border border-slate-200 p-2 font-bold text-center">
+                        {reportLang === 'zh' ? '判定' : 'Status'}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {formItemRows.map((row) => (
+                      <tr key={row.id}>
+                        <td className="border border-slate-200 p-2 font-semibold">
+                          {reportLang === 'zh' ? row.spec : (row.specEn || row.spec)}
+                        </td>
+                        <td className="border border-slate-200 p-2">
+                          {reportLang === 'zh' ? row.color : (row.colorEn || row.color)}
+                        </td>
+                        <td className="border border-slate-200 p-2 text-center font-bold">{row.qty}</td>
+                        <td className="border border-slate-200 p-2 text-center">{row.finishedQty}</td>
+                        <td className="border border-slate-200 p-2 text-slate-600 italic text-[11px]">
+                          {reportLang === 'zh' ? (row.remarks || '生产状况良，无异常') : (row.remarksEn || row.remarks || 'Good status, no anomalies found.')}
+                        </td>
+                        <td className="border border-slate-200 p-2 text-center font-bold">
+                          <span className={row.result === 'OK' ? 'text-emerald-600' : 'text-rose-600'}>{row.result}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* 主要缺陷不合格点描述 */}
+              <div className="mb-6 border-2 border-slate-800 p-4 bg-slate-50/50 rounded-md">
+                <h4 className="text-sm font-bold text-slate-900 border-b border-slate-300 pb-1.5 mb-2 uppercase tracking-wide flex items-center">
+                  <AlertTriangle className="h-4 w-4 text-amber-500 mr-2 shrink-0" />
+                  {reportLang === 'zh' ? '现场检验结论不合格描述 / Findings Explanation' : 'Defects & Quality Findings Summary'}
+                </h4>
+                <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
+                  {reportLang === 'zh' 
+                    ? (formDefects.majorNotes || '现场抽样工艺均在优良范围内。无严重缺陷，已责令工厂大货包装环节落实全检控制。')
+                    : (formDefects.majorNotesEn || formDefects.majorNotes || 'All audited workmanship details are under premium grade criteria. No critical failure logs. Ordered factory to enforce 100% pre-pack checking.')}
+                </p>
+              </div>
+
+              {/* 仅按需展示 QC 实际判定并拍照点检项 */}
+              <div className="mb-6">
+                <h4 className="bg-slate-100 px-2 py-1 text-xs font-bold text-slate-800 border-l-4 border-slate-800 mb-2">
+                  {reportLang === 'zh' ? '执行判定的细节项目与多照片佐证 / Audit Checkpoints & Multi-Photos' : 'Detailed Checklist Audit Log & Photos'}
+                </h4>
+                
+                <div className="space-y-4">
+                  {formChecklist.length === 0 ? (
+                    <p className="text-xs text-slate-400 italic py-4 text-center border border-dashed rounded-lg">
+                      {reportLang === 'zh' ? '未选择或创建任何点检项。' : 'No active checkpoint items selected.'}
+                    </p>
+                  ) : (
+                    formChecklist.map((item, index) => {
+                      const itemPhotos = item.photos || [];
+                      return (
+                        <div key={item.id || index} className="border border-slate-200 rounded p-4 flex flex-col gap-3 bg-slate-50/30">
+                          <div className="text-xs">
+                            <div className="flex items-center space-x-2 mb-1.5">
+                              <span className="font-bold text-slate-950">
+                                {index + 1}. {reportLang === 'zh' ? item.item : item.itemEn}
+                              </span>
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                item.status === 'OK' ? 'bg-emerald-100 text-emerald-800' :
+                                item.status === 'NG' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-500'
+                              }`}>
+                                {item.status}
+                              </span>
+                            </div>
+                            <p className="text-slate-400 text-[11px] mb-1">
+                              <strong>{reportLang === 'zh' ? '工艺规范: ' : 'Requirement: '}</strong>
+                              {reportLang === 'zh' ? item.instruction : item.instructionEn}
+                            </p>
+                            {item.remark && (
+                              <p className="text-rose-600 bg-rose-50 p-1.5 rounded font-medium mt-1">
+                                <strong>{reportLang === 'zh' ? '现场备注: ' : 'QC Comments: '}</strong> 
+                                {item.remark}
+                              </p>
+                            )}
+                          </div>
+
+                          {/* 优雅自适应网格排版，最大支持10张缩略图 */}
+                          {itemPhotos.length > 0 && (
+                            <div className="photo-grid-container grid grid-cols-2 sm:grid-cols-5 gap-2 mt-1 bg-white p-2 rounded-lg border">
+                              {itemPhotos.map((photoUrl, pIdx) => (
+                                <div key={pIdx} className="relative aspect-square border rounded overflow-hidden bg-slate-50 shadow-sm flex items-center justify-center">
+                                  <img src={photoUrl} alt={`异常-${pIdx}`} className="w-full h-full object-cover" />
+                                  <span className="absolute top-1 left-1 bg-black/60 text-white px-1 py-0.5 text-[8px] rounded font-mono scale-90">
+                                    P{pIdx + 1}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* 尾页 */}
+              <div className="mt-12 pt-6 border-t border-slate-200 flex justify-between items-center text-[10px] text-slate-400">
+                <div>
+                  <p>LAUDTEC QUALITY CONTROL DEPARTMENT</p>
+                </div>
+                <div className="text-right font-mono">
+                  <p>AUTH_TOKEN: SECURE_AQL_V4_REPORT</p>
+                  <p>EXPORT DATE: {new Date().toLocaleDateString()}</p>
+                </div>
+              </div>
+
+            </div>
+          </div>
+        )}
+
+      </main>
+
+      {/* 页脚 */}
+      <footer className="bg-slate-950 border-t border-slate-900 py-3 text-center text-xs text-slate-500 print:hidden">
+        <p>© 2026 LAUDTEC 外贸数字化多角色质检平台 (安全密锁及小程序自适应版)</p>
+      </footer>
+    </div>
+  );
+}
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<App />);
+</script>
+</body>
+</html>
